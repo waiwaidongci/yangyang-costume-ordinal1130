@@ -48,6 +48,16 @@ curl --fail http://127.0.0.1:18270/api/auth/login \
 按 `condition_grade` 返回分组数量和复核数，可把 `group_totals` 中的键传给 `group` 取得组内分页。各组同时汇总 `stitch_minutes`。
 响应包含原始观测批次 SHA-256，便于下游追踪。
 
+## 抽检发报接口
+
+工坊按抽检入选概率的倒数（Horvitz–Thompson 权重）估计四档破损占比，并通过 `POST /api/dispatches` 向团外发报。每报列出衣号与权重，并按四档给出能兜住实算占比的区间。合看历次名单、权重与区间，每件上过报的衣服始终保留至少两种可能档位，区间总宽取能守住该约束的最小值。同一件衣服沿用同一次验衣的档位，再次抽检时以首次登记的档位为准。
+
+- `POST /api/dispatches`（analyst）：提交抽检样本，每项为 `id`、`grade`、`inclusion_probability`。支持 `Idempotency-Key`，重试不新增、仍给原报；换内容复用同一键返回 409。撤回件从新报剔除；剔除后抽检为空（含空样本）时记 `stopped` 停发，重试仍返回该停发记录。
+- `POST /api/dispatches/withdrawals`（analyst）：按确认顺序撤回衣号，重复撤回为幂等跳过。
+- `GET /api/dispatches` 与 `GET /api/dispatches/{id}`：分页列表与原文回读，旧报照原样返回。
+
+撤回与并发发报在同一确认锁下依次生效，先发的一律计入后续各报的区间推算。算法见 `backend/src/domain/dispatch.py`，测试见 `backend/tests/`。
+
 ## 观测与算法
 
 每行均需提供批次内唯一的 `id`。范围、参数默认值和错误由 `/api/workflow` 与 API 共同约束。
